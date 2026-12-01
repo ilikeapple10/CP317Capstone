@@ -1,5 +1,9 @@
 <main class="page">
   <section class="card">
+    @if (notSeller()) {
+    <h1>Your shop</h1>
+    <p class="error">Seller features need a seller account. You are signed in as a shopper, so you can't list or manage products here.</p>
+    } @else {
     <h1>Your shop</h1>
     <p class="subtitle">Your listings, their stock, and new items to sell.</p>
 
@@ -127,5 +131,6 @@
         </table>
       </div>
     </div>
+    }
   </section>
 </main>

@@ -106,7 +106,10 @@ export class ProductsComponent implements OnInit {
     event.preventDefault();
     const rating = Number(ratingEl.value);
     const comment = commentEl.value.trim();
-    if (!rating || !comment) return;
+    const missing = !rating && !comment ? 'Choose a star rating and write a description.'
+      : !rating ? 'Choose a star rating.' : !comment ? 'Write a description for your review.' : '';
+    this.reviewsData.update(m => ({ ...m, [productId]: { ...m[productId], formError: missing } }));
+    if (missing) return;
     this.api.submitReview(productId, rating, comment).subscribe({
       next: () => {
         this.loadReviews(productId);

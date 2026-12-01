@@ -1,5 +1,6 @@
 """Sprint 1 store: HTML pages plus JSON /api routes for the Angular frontend."""
 
+import base64
 import hashlib
 import math
 import os
@@ -594,11 +595,55 @@ def api_create_account():
     ), 201
 
 
+CAPTCHA_AFTER_FAILURES = 3
+LOCK_AFTER_FAILURES = 5
+
+# Seven-segment strokes in a 12x20 box; the CAPTCHA draws these as paths so no text node exists to copy.
+_SEGMENTS = {
+    "a": ((0, 0), (12, 0)), "b": ((12, 0), (12, 10)), "c": ((12, 10), (12, 20)),
+    "d": ((0, 20), (12, 20)), "e": ((0, 10), (0, 20)), "f": ((0, 0), (0, 10)),
+    "g": ((0, 10), (12, 10)),
+}
+_GLYPHS = {
+    "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+    "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+}
+_SYMBOLS = {
+    "+": [((1, 10), (11, 10)), ((6, 5), (6, 15))],
+    "=": [((1, 7), (11, 7)), ((1, 13), (11, 13))],
+    "?": [((0, 3), (3, 0)), ((3, 0), (9, 0)), ((9, 0), (12, 3)), ((12, 3), (12, 6)),
+          ((12, 6), (6, 11)), ((6, 11), (6, 15)), ((6, 19), (6, 20))],
+}
+
+
+def captcha_image(expression):
+    jitter = lambda: random.uniform(-1.2, 1.2)
+    parts = [
+        f'<line x1="{random.randint(0, 40)}" y1="{random.randint(0, 56)}" '
+        f'x2="{random.randint(190, 230)}" y2="{random.randint(0, 56)}" stroke="#aaa" stroke-width="1.2"/>'
+        for _ in range(4)
+    ]
+    for i, ch in enumerate(expression):
+        segs = [_SEGMENTS[s] for s in _GLYPHS[ch]] if ch in _GLYPHS else _SYMBOLS[ch]
+        d = " ".join(
+            f"M{x1 + jitter():.1f},{y1 + jitter():.1f} L{x2 + jitter():.1f},{y2 + jitter():.1f}"
+            for (x1, y1), (x2, y2) in segs
+        )
+        parts.append(
+            f'<path d="{d}" fill="none" stroke="{random.choice(("#1a1a1a", "#b34a00", "#223355"))}" '
+            f'stroke-width="2.4" stroke-linecap="round" transform="translate({34 + i * 36},'
+            f'{15 + random.uniform(-3, 3):.1f}) scale(1.3) rotate({random.uniform(-12, 12):.1f} 6 10)"/>'
+        )
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="230" height="56" viewBox="0 0 230 56">'
+           + "".join(parts) + "</svg>")
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
 @app.get("/api/captcha")
 def api_captcha():
     a, b = random.randint(1, 9), random.randint(1, 9)
     session["captcha"] = a + b
-    return jsonify({"question": f"{a} + {b}"})
+    return jsonify({"image": captcha_image(f"{a}+{b}=?")})
 
 
 @app.post("/api/login")
@@ -620,8 +665,7 @@ def api_login():
             remaining = max(1, int((lock_dt - datetime.utcnow()).total_seconds() / 60) + 1)
             return jsonify({"error": f"Account locked. Try again in {remaining} minute(s)."}), 423
 
-    # CAPTCHA check (required after the first failed attempt)
-    if account["failed_attempts"] >= 1:
+    if account["failed_attempts"] >= CAPTCHA_AFTER_FAILURES:
         try:
             captcha_input = int(data.get("captcha", ""))
         except (ValueError, TypeError):
@@ -632,7 +676,7 @@ def api_login():
 
     if not check_password(password, account["password_hash"]):
         new_attempts = account["failed_attempts"] + 1
-        if new_attempts >= 5:
+        if new_attempts >= LOCK_AFTER_FAILURES:
             locked = (datetime.utcnow() + timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
             db.execute(
                 "UPDATE accounts SET failed_attempts = 0, locked_until = ? WHERE id = ?",
@@ -644,7 +688,10 @@ def api_login():
             "UPDATE accounts SET failed_attempts = ? WHERE id = ?", (new_attempts, account["id"])
         )
         db.commit()
-        return jsonify({"error": "Email or password does not match.", "require_captcha": True}), 401
+        return jsonify({
+            "error": "Email or password does not match.",
+            "require_captcha": new_attempts >= CAPTCHA_AFTER_FAILURES,
+        }), 401
 
     db.execute(
         "UPDATE accounts SET failed_attempts = 0, locked_until = NULL WHERE id = ?", (account["id"],)

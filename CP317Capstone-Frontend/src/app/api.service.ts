@@ -105,7 +105,7 @@ refreshRole(): Observable<Role> {
     .pipe(tap(res => this.syncRoleFromUser(res?.user)));
   }
   getCaptcha() {
-    return this.http.get<{ question: string }>(`${BASE}/api/captcha`, opts);
+    return this.http.get<{ image: string }>(`${BASE}/api/captcha`, opts);
   }
   logout() {
   return this.http

@@ -29,6 +29,7 @@ export class SellerComponent implements OnInit {
   saving = computed(() => this.listings().some((l) => l.pending));
   formError = signal('');
   alertDismissed = signal(false);
+  notSeller = signal(false);
   // INV-1: the seller opts in to low-stock alerts; saved on their account.
   alertsOn = signal(false);
 
@@ -50,7 +51,10 @@ export class SellerComponent implements OnInit {
         this.loading.set(false);
       },
     });
-    this.api.seller().subscribe({ next: (res) => this.alertsOn.set(res.low_stock_alerts) });
+    this.api.seller().subscribe({
+      next: (res) => this.alertsOn.set(res.low_stock_alerts),
+      error: (e) => { if (e.status === 403) this.notSeller.set(true); },
+    });
   }
 
   setAlerts(enabled: boolean) {
