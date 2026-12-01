@@ -8,7 +8,7 @@ Send cookies with every request (`withCredentials: true` in Angular `HttpClient`
 ## Start the backend
 
 ```bash
-cd sprint1
+cd backend
 pip install -r requirements.txt
 python3 app.py
 ```

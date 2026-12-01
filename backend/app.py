@@ -16,7 +16,7 @@ from flask_cors import CORS
 BASE = Path(__file__).resolve().parent
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "g49-sprint1-dev")
+app.secret_key = os.environ.get("SECRET_KEY", "g49-backend-dev")
 app.config["DATABASE"] = os.environ.get("DATABASE", str(BASE / "store.db"))
 
 CORS(
@@ -456,7 +456,7 @@ def seller():
 
 @app.get("/api/health")
 def api_health():
-    return jsonify({"ok": True, "service": "g49-sprint1"})
+    return jsonify({"ok": True, "service": "g49-backend"})
 
 
 @app.get("/api/products")
