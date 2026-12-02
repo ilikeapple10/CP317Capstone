@@ -55,6 +55,12 @@ SEED_IMAGES = {
     "Winter jacket": "assets/products/winter-jacket.svg",
 }
 
+DEMO_PASSWORD = "password1"
+DEMO_ACCOUNTS = [
+    ("Shopper Demo", "shopper@test.local", "shopper"),
+    ("Seller Demo", "seller@test.local", "seller"),
+]
+
 
 def connect():
     conn = sqlite3.connect(app.config["DATABASE"])
@@ -164,6 +170,13 @@ def init_db():
             "INSERT INTO products (name, category, price, stock) VALUES (?, ?, ?, ?)",
             SEED,
         )
+    # Demo accounts for the user manual. Known passwords: remove before any public deployment.
+    for name, email, role in DEMO_ACCOUNTS:
+        if not db.execute("SELECT 1 FROM accounts WHERE email = ?", (email,)).fetchone():
+            db.execute(
+                "INSERT INTO accounts (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+                (name, email, hash_password(DEMO_PASSWORD), role),
+            )
     # Also fills in starter products from databases made before they had pictures.
     for name, image_url in SEED_IMAGES.items():
         db.execute(
