@@ -1,5 +1,6 @@
 """Checks for the Sprint 1 stories and JSON API."""
 
+import base64
 import os
 import tempfile
 import unittest
@@ -57,7 +58,14 @@ class Sprint1Tests(unittest.TestCase):
         self.assertIn(b"declined", response.data)
         with store.app.app_context():
             count = store.get_db().execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
-        self.assertEqual(count, 0)
+        self.assertEqual(count, len(store.DEMO_ACCOUNTS))  # only the seeded demo accounts
+
+    def test_demo_accounts_can_sign_in(self):
+        for _, email, role in store.DEMO_ACCOUNTS:
+            res = self.client.post("/api/login", json={"email": email, "password": store.DEMO_PASSWORD})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.get_json()["user"]["role"], role)
+            self.client.post("/api/logout")
 
     def test_shopper_preference_and_seller_gate(self):
         self.client.post("/account/new", data={"consent": "accept"})
@@ -345,6 +353,35 @@ class Sprint2Tests(unittest.TestCase):
         self.assertCountEqual(
             [m["image_url"] for m in mugs], ["assets/products/coffee-mug.svg", None]
         )
+
+    def test_captcha_after_three_failures_and_lock_after_five(self):
+        self.sign_up("lock@example.com", "shopper")
+        self.client.post("/api/logout")
+        bad = {"email": "lock@example.com", "password": "wrongpass"}
+
+        for _ in range(2):
+            res = self.client.post("/api/login", json=bad)
+            self.assertEqual(res.status_code, 401)
+            self.assertFalse(res.get_json()["require_captcha"])
+        third = self.client.post("/api/login", json=bad)
+        self.assertTrue(third.get_json()["require_captcha"])
+        self.assertEqual(self.client.post("/api/login", json=bad).status_code, 400)
+
+        captcha = self.client.get("/api/captcha").get_json()
+        self.assertNotIn("question", captcha)
+        prefix = "data:image/svg+xml;base64,"
+        self.assertTrue(captcha["image"].startswith(prefix))
+        svg = base64.b64decode(captcha["image"][len(prefix):]).decode()
+        self.assertNotIn("<text", svg)
+
+        for _ in range(2):
+            with self.client.session_transaction() as s:
+                answer = s["captcha"]
+            last = self.client.post("/api/login", json={**bad, "captcha": answer})
+            self.client.get("/api/captcha")
+        self.assertIn("locked", last.get_json()["error"])
+        good = {"email": "lock@example.com", "password": "password1"}
+        self.assertEqual(self.client.post("/api/login", json=good).status_code, 423)
 
     def test_keyword_matches_category_and_treats_percent_literally(self):
         found = self.client.get("/api/products?q=electronics").get_json()["products"]

@@ -18,7 +18,7 @@ export class LoginComponent {
 
   isLoading = signal(false);
   errorMessage = signal<string | null>(null);
-  captchaQuestion = signal('');
+  captchaImage = signal('');
 
   loginForm = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
@@ -27,7 +27,7 @@ export class LoginComponent {
   });
 
   refreshCaptcha() {
-    this.api.getCaptcha().subscribe({ next: (r) => { this.captchaQuestion.set(r.question); this.loginForm.patchValue({ captcha: '' }); } });
+    this.api.getCaptcha().subscribe({ next: (r) => { this.captchaImage.set(r.image); this.loginForm.patchValue({ captcha: '' }); } });
   }
 
   onSubmit() {
@@ -38,7 +38,7 @@ export class LoginComponent {
 
     const { email, password, captcha } = this.loginForm.value;
 
-    this.api.login(email!, password!, this.captchaQuestion() ? captcha! : undefined).subscribe({
+    this.api.login(email!, password!, this.captchaImage() ? captcha! : undefined).subscribe({
       next: (res) => {
         this.isLoading.set(false);
         this.router.navigate([res.user?.role === 'seller' ? '/seller' : '']);
@@ -47,12 +47,11 @@ export class LoginComponent {
         this.isLoading.set(false);
         if (err.status === 423) {
           this.errorMessage.set(err.error?.error || 'Account locked. Please try again later.');
-          this.captchaQuestion.set('');
+          this.captchaImage.set('');
         } else {
           this.errorMessage.set(err.error?.error || err.error?.message || 'Invalid email or password. Please try again.');
-          if (err.error?.require_captcha) {
-            this.api.getCaptcha().subscribe({ next: (r) => { this.captchaQuestion.set(r.question); this.loginForm.patchValue({ captcha: '' }); } });
-          }
+          if (err.error?.require_captcha) this.refreshCaptcha();
+          else this.captchaImage.set('');
         }
       }
     });
