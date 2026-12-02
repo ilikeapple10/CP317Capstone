@@ -242,6 +242,23 @@ class Sprint2Tests(unittest.TestCase):
         self.assertEqual(len(orders), 1)
         self.assertEqual(orders[0]["items"][0]["name"], "Desk lamp")
 
+    def test_seller_orders_total_only_their_items_with_utc_time(self):
+        self.sign_up("maker@example.com", "seller")
+        listing = self.client.post(
+            "/api/seller/listings",
+            json={"name": "Clay bowl", "category": "Home", "price": 20, "stock": 5, "description": "Handmade."},
+        ).get_json()["listing"]
+        self.client.post("/api/logout")
+        self.sign_up("buyer@example.com", "shopper")
+        self.client.post("/api/cart/add", json={"product_id": listing["id"]})
+        self.client.post("/api/cart/add", json={"product_id": self.product("Desk lamp")["id"]})
+        self.assertEqual(self.client.post("/api/orders", json=PAYMENT).status_code, 201)
+        self.client.post("/api/logout")
+        self.client.post("/api/login", json={"email": "maker@example.com", "password": "password1"})
+        order = self.client.get("/api/seller/orders").get_json()["orders"][0]
+        self.assertEqual(order["total"], 20.0)  # the $25 lamp is not this seller's
+        self.assertTrue(order["placed_at"].endswith("Z"))
+
     def test_listing_with_description_image_and_low_stock_opt_in(self):
         self.sign_up("seller@example.com", "seller")
         listing = {"name": "Ceramic planter", "category": "Home", "price": 18, "stock": 3}
