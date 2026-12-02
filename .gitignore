@@ -44,4 +44,7 @@ Thumbs.db
 # Python environment # database file
 env/
 backend/store.db
+__pycache__/
+*.pyc
+backend/vendor/
 .claude/
