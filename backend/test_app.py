@@ -376,7 +376,9 @@ class Sprint2Tests(unittest.TestCase):
 
         for _ in range(2):
             with self.client.session_transaction() as s:
-                answer = s["captcha"]
+                token = s["captcha"]
+            answer = store.CAPTCHA_ANSWERS[token]
+            self.assertNotEqual(str(answer), str(token))  # the cookie must not carry the answer
             last = self.client.post("/api/login", json={**bad, "captcha": answer})
             self.client.get("/api/captcha")
         self.assertIn("locked", last.get_json()["error"])

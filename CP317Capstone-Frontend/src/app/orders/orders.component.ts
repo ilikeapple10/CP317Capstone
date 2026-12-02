@@ -31,19 +31,16 @@ export class OrdersComponent implements OnInit {
       .pipe(
         switchMap((role) => {
           this.isSeller.set(role === 'seller');
+          // The role starts as 'guest' until the login check returns, so reset both flags on every change.
+          this.guest.set(role === 'guest');
+          this.loading.set(role !== 'guest');
           if (role === 'seller') {
             return this.api.getSellerOrders();     // GET /api/seller/orders
           }
           if (role === 'shopper') {
             return this.api.getOrders();           // GET /api/orders
           }
-          if (role === 'guest') {
-            this.guest.set(true);
-          }
           // Guest – return an empty observable (no auto‑load)
-
-                    // or { orders: [] } for the guest case above.
-          this.loading.set(false);
           return [] as any;
         })
       )
