@@ -968,8 +968,8 @@ def api_seller_orders():
         if oid not in orders:
             orders[oid] = {
                 "id": oid,
-                "placed_at": r["placed_at"],
-                "total": r["total"],
+                "placed_at": r["placed_at"].replace(" ", "T") + "Z",  # SQLite stores UTC without a zone
+                "total": 0,  # only this seller's items; other sellers' items are not shown
                 "email": r["email"],
                 "shipping_address": r["shipping_address"],
                 "reference": r["reference"],
@@ -983,6 +983,7 @@ def api_seller_orders():
             "price": r["price"],
             "qty": r["qty"],
         })
+        orders[oid]["total"] = round(orders[oid]["total"] + r["price"] * r["qty"], 2)
     return jsonify({"orders": list(orders.values())})
 
 
