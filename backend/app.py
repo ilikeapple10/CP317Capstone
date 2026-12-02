@@ -652,10 +652,22 @@ def captcha_image(expression):
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
 
+# Flask session cookies are signed but readable, so the cookie holds only a random token
+# and the answer stays here on the server.
+# shortcut: in memory, so answers reset on restart and need a single process; move to a table to scale out.
+CAPTCHA_ANSWERS = {}
+MAX_CAPTCHAS = 10_000
+
+
 @app.get("/api/captcha")
 def api_captcha():
     a, b = random.randint(1, 9), random.randint(1, 9)
-    session["captcha"] = a + b
+    CAPTCHA_ANSWERS.pop(session.get("captcha"), None)
+    while len(CAPTCHA_ANSWERS) >= MAX_CAPTCHAS:
+        CAPTCHA_ANSWERS.pop(next(iter(CAPTCHA_ANSWERS)), None)  # drop the oldest
+    token = secrets.token_urlsafe(16)
+    CAPTCHA_ANSWERS[token] = a + b
+    session["captcha"] = token
     return jsonify({"image": captcha_image(f"{a}+{b}=?")})
 
 
@@ -683,7 +695,7 @@ def api_login():
             captcha_input = int(data.get("captcha", ""))
         except (ValueError, TypeError):
             captcha_input = None
-        expected = session.pop("captcha", None)
+        expected = CAPTCHA_ANSWERS.pop(session.pop("captcha", None), None)
         if expected is None or captcha_input != expected:
             return jsonify({"error": "Incorrect CAPTCHA.", "require_captcha": True}), 400
 
@@ -710,7 +722,7 @@ def api_login():
         "UPDATE accounts SET failed_attempts = 0, locked_until = NULL WHERE id = ?", (account["id"],)
     )
     db.commit()
-    session.pop("captcha", None)
+    CAPTCHA_ANSWERS.pop(session.pop("captcha", None), None)
     session["user"] = {
         "id": account["id"],
         "name": account["name"],
