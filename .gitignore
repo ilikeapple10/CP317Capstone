@@ -48,3 +48,4 @@ __pycache__/
 *.pyc
 backend/vendor/
 .claude/
+graphify-out/

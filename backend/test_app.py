@@ -314,6 +314,36 @@ class Sprint2Tests(unittest.TestCase):
         self.assertIn("reference", info)
         self.assertEqual(kept, 9.5)
 
+    def test_removed_listing_id_is_not_reused(self):
+        db = store.connect()  # rebuild products the old way, without AUTOINCREMENT
+        db.executescript(
+            """
+            ALTER TABLE products RENAME TO p_new;
+            CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL,
+                price REAL NOT NULL, stock INTEGER NOT NULL, seller_id INTEGER, description TEXT, image_url TEXT);
+            INSERT INTO products SELECT * FROM p_new;
+            DROP TABLE p_new;
+            """
+        )
+        db.close()
+        store.init_db()
+        listing = {"category": "Home", "price": 20, "stock": 5, "description": "Handmade."}
+        self.sign_up("first@example.com", "seller")
+        old = self.client.post("/api/seller/listings", json={**listing, "name": "Clay bowl"}).get_json()["listing"]
+        self.client.post("/api/logout")
+        self.sign_up("buyer2@example.com", "shopper")
+        self.client.post("/api/cart/add", json={"product_id": old["id"]})
+        self.assertEqual(self.client.post("/api/orders", json=PAYMENT).status_code, 201)
+        self.client.post("/api/logout")
+        self.client.post("/api/login", json={"email": "first@example.com", "password": "password1"})
+        self.client.delete(f"/api/seller/listings/{old['id']}")
+        self.client.post("/api/logout")
+
+        self.sign_up("second@example.com", "seller")
+        new = self.client.post("/api/seller/listings", json={**listing, "name": "Vase"}).get_json()["listing"]
+        self.assertNotEqual(new["id"], old["id"])
+        self.assertEqual(self.client.get("/api/seller/orders").get_json()["orders"], [])
+
     def test_order_rolls_back_when_stock_ran_out(self):
         lamp = self.product("Desk lamp")
         mug = self.product("Coffee mug")
@@ -401,6 +431,9 @@ class Sprint2Tests(unittest.TestCase):
         self.assertIn("locked", last.get_json()["error"])
         good = {"email": "lock@example.com", "password": "password1"}
         self.assertEqual(self.client.post("/api/login", json=good).status_code, 423)
+        page = self.client.post("/login", data=good, follow_redirects=True)  # the old HTML page too
+        self.assertIn(b"locked", page.data)
+        self.assertNotIn(b"Signed in as", page.data)
 
     def test_keyword_matches_category_and_treats_percent_literally(self):
         found = self.client.get("/api/products?q=electronics").get_json()["products"]
