@@ -86,7 +86,7 @@ def init_db():
     db.executescript(
         """
         CREATE TABLE IF NOT EXISTS products (
-            id INTEGER PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             category TEXT NOT NULL,
             price REAL NOT NULL,
@@ -164,6 +164,32 @@ def init_db():
             db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         except sqlite3.OperationalError:
             pass  # column already exists
+    # Without AUTOINCREMENT, a new listing can take the id of a removed one, and that
+    # listing's old orders (buyer email and address) would show up for the new seller.
+    if "AUTOINCREMENT" not in db.execute("SELECT sql FROM sqlite_master WHERE name = 'products'").fetchone()[0]:
+        db.executescript(
+            """
+            PRAGMA legacy_alter_table = ON;
+            ALTER TABLE products RENAME TO products_old;
+            CREATE TABLE products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                price REAL NOT NULL,
+                stock INTEGER NOT NULL,
+                seller_id INTEGER,
+                description TEXT,
+                image_url TEXT
+            );
+            INSERT INTO products (id, name, category, price, stock, seller_id, description, image_url)
+                SELECT id, name, category, price, stock, seller_id, description, image_url FROM products_old;
+            DROP TABLE products_old;
+            UPDATE sqlite_sequence
+                SET seq = MAX(seq, (SELECT IFNULL(MAX(product_id), 0) FROM order_items))
+                WHERE name = 'products';
+            PRAGMA legacy_alter_table = OFF;
+            """
+        )
     count = db.execute("SELECT COUNT(*) FROM products").fetchone()[0]
     if count == 0:
         db.executemany(
@@ -429,23 +455,12 @@ def create_account():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
-        password = request.form.get("password", "")
-        account = get_db().execute("SELECT * FROM accounts WHERE email = ?", (email,)).fetchone()
-        if account is None or not check_password(password, account["password_hash"]):
-            flash("Email or password does not match.")
+        result = api_login()  # same lockout and CAPTCHA rules as the app's sign-in
+        if isinstance(result, tuple):
+            flash(result[0].get_json()["error"])
         else:
-            session["user"] = {
-                "id": account["id"],
-                "name": account["name"],
-                "email": account["email"],
-                "role": account["role"],
-                "preferred_category": account["preferred_category"],
-            }
-            flash(f"Signed in as {account['name']}.")
-            if account["role"] == "seller":
-                return redirect(url_for("seller"))
-            return redirect(url_for("search"))
+            flash(result.get_json()["message"])
+            return redirect(url_for("seller" if session["user"]["role"] == "seller" else "search"))
     return render_template("login.html")
 
 
@@ -771,12 +786,16 @@ def checkout_error(data, user):
     return None
 
 
+def utc_iso(sqlite_time):
+    return sqlite_time.replace(" ", "T") + "Z"  # SQLite stores UTC without a zone
+
+
 def order_dict(db, o):
     items = db.execute("SELECT * FROM order_items WHERE order_id = ?", (o["id"],)).fetchall()
     return {
         "id": o["id"],
         "total": o["total"],
-        "placed_at": o["placed_at"].replace(" ", "T") + "Z",  # SQLite stores UTC without a zone
+        "placed_at": utc_iso(o["placed_at"]),
         "reference": o["reference"],
         "email": o["email"],
         "shipping_address": o["shipping_address"],
@@ -968,7 +987,7 @@ def api_seller_orders():
         if oid not in orders:
             orders[oid] = {
                 "id": oid,
-                "placed_at": r["placed_at"].replace(" ", "T") + "Z",  # SQLite stores UTC without a zone
+                "placed_at": utc_iso(r["placed_at"]),
                 "total": 0,  # only this seller's items; other sellers' items are not shown
                 "email": r["email"],
                 "shipping_address": r["shipping_address"],
@@ -1095,6 +1114,7 @@ def api_get_reviews(product_id):
     reviews = [dict(r) for r in rows]
     for r in reviews:
         del r["account_id"]
+        r["created_at"] = utc_iso(r["created_at"])
     avg = round(sum(r["rating"] for r in reviews) / len(reviews), 1) if reviews else None
     user_review = None
     if user:
@@ -1103,7 +1123,7 @@ def api_get_reviews(product_id):
             (product_id, user["id"]),
         ).fetchone()
         if ur:
-            user_review = dict(ur)
+            user_review = {**ur, "created_at": utc_iso(ur["created_at"])}
     return jsonify({"reviews": reviews, "avg_rating": avg, "count": len(reviews), "user_review": user_review})
 
 
@@ -1142,7 +1162,7 @@ def api_post_review(product_id):
         "FROM reviews r JOIN accounts a ON a.id = r.account_id WHERE r.id = ?",
         (cur.lastrowid,),
     ).fetchone()
-    return jsonify({"review": dict(review)}), 201
+    return jsonify({"review": {**review, "created_at": utc_iso(review["created_at"])}}), 201
 
 
 @app.delete("/api/reviews/<int:review_id>")
